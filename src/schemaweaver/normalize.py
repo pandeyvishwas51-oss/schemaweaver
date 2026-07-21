@@ -1,0 +1,44 @@
+"""Field name normalization and synonym clustering."""
+
+from __future__ import annotations
+
+import re
+from typing import Dict, List
+
+SYNONYMS = {
+    "price": {"price", "cost", "amount", "sale_price", "saleprice", "mrp", "value"},
+    "title": {"title", "name", "product_name", "productname", "heading"},
+    "description": {"description", "desc", "details", "body", "summary"},
+    "url": {"url", "link", "href", "product_url", "permalink"},
+    "image": {"image", "img", "image_url", "thumbnail", "photo"},
+    "rating": {"rating", "stars", "score", "review_score"},
+    "reviews": {"reviews", "review_count", "num_reviews", "ratings_count"},
+    "sku": {"sku", "id", "product_id", "asin", "item_id"},
+    "brand": {"brand", "manufacturer", "maker"},
+    "availability": {"availability", "in_stock", "stock", "inventory"},
+}
+
+
+def normalize_key(key: str) -> str:
+    k = key.strip().lower()
+    k = re.sub(r"[^a-z0-9]+", "_", k)
+    return k.strip("_")
+
+
+def canonical_field(key: str) -> str:
+    k = normalize_key(key)
+    for canon, group in SYNONYMS.items():
+        if k in group or k == canon:
+            return canon
+    return k
+
+
+def merge_keys(keys: List[str]) -> Dict[str, List[str]]:
+    """Map canonical → observed raw keys."""
+    out: Dict[str, List[str]] = {}
+    for raw in keys:
+        c = canonical_field(raw)
+        out.setdefault(c, [])
+        if raw not in out[c]:
+            out[c].append(raw)
+    return out
