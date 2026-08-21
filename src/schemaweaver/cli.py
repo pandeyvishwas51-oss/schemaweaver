@@ -56,19 +56,48 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("Pass a file path or --stdin, not both.")
 
     if args.stdin:
-        docs = json.load(sys.stdin)
+        docs = _load_json_text(sys.stdin.read())
     elif args.path:
-        docs = json.loads(Path(args.path).read_text(encoding="utf-8"))
+        docs = _load_json_file(args.path)
     else:
         docs = DEMO_DOCS
 
     if not isinstance(docs, list):
         raise SystemExit("Input must be a JSON array of objects.")
+    for i, doc in enumerate(docs):
+        if not isinstance(doc, dict):
+            raise SystemExit(
+                f"Input must be a JSON array of objects (item {i} is {type(doc).__name__})."
+            )
 
-    schema = SchemaWeaver(min_frequency=args.min_frequency).fit(docs)
-    print(schema.model_dump_json(indent=2), flush=True)
-    Model = schema.to_pydantic_model(args.model_name)
+    try:
+        schema = SchemaWeaver(min_frequency=args.min_frequency).fit(docs)
+        print(schema.model_dump_json(indent=2), flush=True)
+        Model = schema.to_pydantic_model(args.model_name)
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
     print("Pydantic fields:", list(Model.model_fields.keys()), file=sys.stderr)
+
+
+def _load_json_file(path: str) -> object:
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        raise SystemExit(f"File not found: {path}") from None
+    except UnicodeDecodeError:
+        raise SystemExit(f"File is not valid UTF-8: {path}") from None
+    except OSError as exc:
+        raise SystemExit(f"Could not read {path}: {exc}") from exc
+    return _load_json_text(text)
+
+
+def _load_json_text(text: str) -> object:
+    if text.startswith("\ufeff"):
+        text = text.lstrip("\ufeff")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Invalid JSON: {exc}") from exc
 
 
 if __name__ == "__main__":
