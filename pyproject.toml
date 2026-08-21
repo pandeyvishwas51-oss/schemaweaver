@@ -9,15 +9,40 @@ description = "Discover and merge JSON schemas from unstructured web extractions
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "pandeyvishwas51-oss" }]
+keywords = [
+    "json-schema",
+    "schema-inference",
+    "pydantic",
+    "web-scraping",
+    "field-normalization",
+    "synonym-clustering",
+    "data-extraction",
+]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries",
+]
 dependencies = ["pydantic>=2.6.0"]
+
+[project.urls]
+Homepage = "https://github.com/pandeyvishwas51-oss/schemaweaver"
+Repository = "https://github.com/pandeyvishwas51-oss/schemaweaver"
+Issues = "https://github.com/pandeyvishwas51-oss/schemaweaver/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
 
+[project.scripts]
+schemaweaver = "schemaweaver.cli:main"
+
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["src*"]
+where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = ["src"]
 testpaths = ["tests"]

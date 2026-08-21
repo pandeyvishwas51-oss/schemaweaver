@@ -2,33 +2,35 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from typing import Any, Dict, List, Optional, Type
 
 from pydantic import BaseModel, Field, create_model
 
-from src.schemaweaver.normalize import canonical_field, merge_keys
+from .normalize import canonical_field
 
 
-def _python_type(values: List[Any]) -> type:
-    non_null = [v for v in values if v is not None]
-    if not non_null:
-        return Optional[str]  # type: ignore
-    types = {type(v) for v in non_null}
-    if types <= {int}:
-        return Optional[int]  # type: ignore
-    if types <= {float, int}:
-        return Optional[float]  # type: ignore
-    if types <= {bool}:
-        return Optional[bool]  # type: ignore
-    if types <= {list}:
-        return Optional[list]  # type: ignore
-    if types <= {dict}:
-        return Optional[dict]  # type: ignore
-    return Optional[str]  # type: ignore
+def _annotation_from_typenames(type_names: List[str]) -> type:
+    """Pick a single Optional annotation from observed ``type(v).__name__`` values."""
+    names = {n for n in type_names if n != "NoneType"}
+    if not names:
+        return Optional[str]  # type: ignore[return-value]
+    if names <= {"int"}:
+        return Optional[int]  # type: ignore[return-value]
+    if names <= {"float", "int"}:
+        return Optional[float]  # type: ignore[return-value]
+    if names <= {"bool"}:
+        return Optional[bool]  # type: ignore[return-value]
+    if names <= {"list"}:
+        return Optional[list]  # type: ignore[return-value]
+    if names <= {"dict"}:
+        return Optional[dict]  # type: ignore[return-value]
+    return Optional[str]  # type: ignore[return-value]
 
 
 class SchemaField(BaseModel):
+    """One canonical field after synonym merge and frequency filtering."""
+
     name: str
     types: List[str]
     frequency: float
@@ -38,34 +40,61 @@ class SchemaField(BaseModel):
 
 
 class DiscoveredSchema(BaseModel):
+    """Result of :meth:`SchemaWeaver.fit`.
+
+    ``fields`` are sorted by frequency (desc) then name. ``coverage_threshold``
+    is the ``min_frequency`` used during the fit.
+    """
+
     fields: List[SchemaField]
     n_documents: int
     coverage_threshold: float
 
     def to_pydantic_model(self, name: str = "DiscoveredModel") -> Type[BaseModel]:
+        """Build a Pydantic model whose fields are all optional.
+
+        Type choice is conservative: mixed ``int``/``float`` becomes
+        ``Optional[float]``. Mixed scalar/string observations become
+        ``Optional[str]``. Nested dicts and lists are typed as ``dict``
+        and ``list``; inner keys are not expanded.
+        """
         fields_def = {}
         for f in self.fields:
-            # simple optional str default; refine by first type hint
-            py = Optional[str]
-            if "int" in f.types and "str" not in f.types:
-                py = Optional[int]
-            elif "float" in f.types:
-                py = Optional[float]
-            elif "bool" in f.types:
-                py = Optional[bool]
-            fields_def[f.name] = (py, None)
-        return create_model(name, **fields_def)  # type: ignore
+            fields_def[f.name] = (_annotation_from_typenames(f.types), None)
+        return create_model(name, **fields_def)  # type: ignore[call-overload]
 
 
 class SchemaWeaver:
+    """Induce a merged schema from sample dicts.
+
+    Parameters
+    ----------
+    min_frequency:
+        Keep a canonical field only if it appears in at least this
+        fraction of documents. Default ``0.3``.
+    """
+
     def __init__(self, min_frequency: float = 0.3):
         self.min_frequency = min_frequency
 
     def fit(self, documents: List[Dict[str, Any]]) -> DiscoveredSchema:
-        if not documents:
-            return DiscoveredSchema(fields=[], n_documents=0, coverage_threshold=self.min_frequency)
+        """Cluster keys, drop rare fields, and return a :class:`DiscoveredSchema`.
 
-        # canonical buckets
+        If a single document contains two keys that map to the same
+        canonical name (for example ``product_name`` and ``title``), the
+        first key in insertion order supplies the stored value. Both raw
+        keys are still recorded as aliases.
+
+        Confidence is ``min(1.0, frequency + 0.1 * alias_count)``.
+        Up to three non-null example values are kept per field.
+        """
+        if not documents:
+            return DiscoveredSchema(
+                fields=[],
+                n_documents=0,
+                coverage_threshold=self.min_frequency,
+            )
+
         by_field: Dict[str, List[Any]] = defaultdict(list)
         alias_map: Dict[str, set] = defaultdict(set)
         n = len(documents)
@@ -84,7 +113,9 @@ class SchemaWeaver:
             freq = len(values) / n
             if freq < self.min_frequency:
                 continue
-            type_names = sorted({type(v).__name__ for v in values if v is not None}) or ["NoneType"]
+            type_names = sorted({type(v).__name__ for v in values if v is not None}) or [
+                "NoneType"
+            ]
             conf = min(1.0, freq + 0.1 * len(alias_map[name]))
             fields.append(
                 SchemaField(
